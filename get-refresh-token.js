@@ -8,6 +8,7 @@ const { exec } = require('child_process');
 
 // Configuración base
 const configPath = path.join(__dirname, 'google-tag-manager.yaml');
+
 // Usamos los mismos credenciales que GA4/Ads por ahora (del proyecto amsip-com)
 const CLIENT_ID = 'TU_CLIENT_ID';
 const CLIENT_SECRET = 'TU_CLIENT_SECRET';

@@ -7,6 +7,7 @@ const readline = require('readline');
 
 // Configuración de credenciales
 const credentialsPath = path.join(__dirname, 'credentials.json');
+process.env.GOOGLE_CLOUD_PROJECT = 'amsip-com-152005'; // Forzar proyecto correcto
 let credentials = {};
 try {
     credentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
@@ -47,27 +48,44 @@ const tools = {
     // Listar Etiquetas (Tags) de un Contenedor
     async listTags(containerPath) {
         try {
-            // containerPath debe ser 'accounts/123/containers/456/workspaces/789'
-            // Pero normalmente el usuario solo sabe el Container ID (GTM-XXXX).
-            // Simplificación: Vamos a buscar el workspace 'live' o el último workspace por defecto.
+            // 1. Obtener Workspaces
+            const workspacesRes = await tagmanager.accounts.containers.workspaces.list({ parent: containerPath });
+            const workspaces = workspacesRes.data.workspace;
+
+            if (!workspaces || workspaces.length === 0) {
+                return { error: "No se encontraron workspaces en este contenedor." };
+            }
+
+            // Usamos el primer workspace (normalmente 'Default Workspace' o el activo)
+            const activeWorkspace = workspaces[0];
             
-            // 1. Necesitamos el Workspace ID. Asumimos el workspace por defecto (ID numérico o 'Default Workspace')
-            // Para simplificar, listaremos workspaces primero.
-            const workspaces = await tagmanager.accounts.containers.workspaces.list({ parent: containerPath });
-            const workspaceId = workspaces.data.workspace?.[0]?.path; // Tomamos el primero activo
-
-            if (!workspaceId) return { error: "No se encontró un workspace activo." };
-
-            const res = await tagmanager.accounts.containers.workspaces.tags.list({
-                parent: workspaceId
+            // 2. Listar Tags de ese workspace
+            const tagsRes = await tagmanager.accounts.containers.workspaces.tags.list({
+                parent: activeWorkspace.path
             });
             
-            return res.data.tag?.map(t => ({
-                name: t.name,
-                type: t.type,
-                tagId: t.tagId,
-                firingTriggerId: t.firingTriggerId
-            })) || [];
+            const tags = tagsRes.data.tag || [];
+
+            // 3. (Opcional) Listar Triggers para enriquecer la info
+            const triggersRes = await tagmanager.accounts.containers.workspaces.triggers.list({
+                parent: activeWorkspace.path
+            });
+            const triggers = triggersRes.data.trigger || [];
+
+            // Mapear respuesta enriquecida
+            return tags.map(t => {
+                const triggerNames = t.firingTriggerId?.map(id => 
+                    triggers.find(tr => tr.triggerId === id)?.name || id
+                ) || [];
+
+                return {
+                    name: t.name,
+                    type: t.type,
+                    tagId: t.tagId,
+                    triggers: triggerNames,
+                    parameter: t.parameter // Para ver detalles como Measurement ID
+                };
+            });
 
         } catch (e) { return { error: e.message }; }
     },
